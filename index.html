@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Studio Iklan Tanah</title>
+<style>
+:root{--bg:#10231c;--card:#193329;--ink:#f1f5ee;--line:#35584a;--gold:#e8b84a;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.4 system-ui,sans-serif;padding:env(safe-area-inset-top,0px) 0 env(safe-area-inset-bottom,0px)}
+main{max-width:760px;margin:auto;padding:14px}
+h1{margin:0;font:700 1.5rem Georgia,serif;color:var(--gold)}
+input,select,button,.pick{font:inherit;width:100%;padding:10px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
+button,.pick{cursor:pointer;text-align:center}
+.gold,.on{background:var(--gold);color:#1d1602;font-weight:700}
+.pick{display:block;margin:10px 0}
+.pick input{position:absolute;opacity:0;width:1px}
+.pick:focus-within{outline:3px solid #fff}
+canvas{width:100%;display:none;touch-action:none;border-radius:10px}
+.row{display:flex;gap:6px;margin:10px 0}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.full{grid-column:1/-1}
+label{display:block;font-size:.85rem}
+section[hidden]{display:none}
+#out{max-width:100%;margin-top:10px}
+</style>
+</head>
+<body>
+<main>
+<h1>Studio Iklan Tanah</h1>
+<div id="msg">Pilih foto tanah untuk mulai.</div>
+<label class="pick gold">Pilih foto<input type="file" id="file" accept="image/*"></label>
+<canvas id="cv"></canvas>
+<div class="row">
+<button data-tab="garis" class="on">Garis</button><button data-tab="pin">Pin</button><button data-tab="iklan">Iklan</button><button id="undo">Urungkan</button>
+</div>
+<section id="garis" class="grid">
+<div class="full row" style="margin:0"><button data-g="-1,0" aria-label="Geser kiri">◀</button><button data-g="0,-1" aria-label="Geser atas">▲</button><button data-g="0,1" aria-label="Geser bawah">▼</button><button data-g="1,0" aria-label="Geser kanan">▶</button></div>
+<button id="simetri" class="full">Simetriskan (4 titik)</button>
+<button id="bebas" class="full">Mode garis lurus bebas: mati</button><button id="hapus" class="full">Hapus garis/bidang terpilih</button>
+<button id="tutup">Tutup bidang</button><button id="baru">Kavling baru</button>
+<label>Nama kavling<input id="nama" placeholder="Kavling A1"></label>
+<label>Status<select id="status"><option value="#ffe100">Tersedia</option><option value="#ff9422">Booking</option><option value="#ff3b30">Terjual</option></select></label>
+<label>Gaya garis<select id="gaya"><option value="">Lurus</option><option value="putus">Putus-putus</option><option value="ukur">Panah ukuran</option></select></label>
+<label>Tebal<input type="range" id="tebal" min="2" max="14" value="5"></label>
+<a class="full" style="color:var(--gold)" href="https://www.google.com/maps" target="_blank" rel="noopener">Buka Google Maps (pilih Satelit, lalu tangkap layar)</a>
+<button id="skala">Atur skala peta</button><label>Jarak garis skala (m)<input id="meter" inputmode="decimal"></label>
+<div id="sisi" class="full grid"></div>
+</section>
+<section id="pin" class="grid" hidden>
+<label>Ikon<select id="ikon"><option>📍</option><option>🏫</option><option>🏥</option><option>🕌</option><option>🛒</option><option>🛣️</option></select></label>
+<label>Nama dan jarak<input id="tempat" placeholder="Pasar • 1 km"></label>
+</section>
+<section id="iklan" class="grid" hidden>
+<label class="full">Judul<input id="judul" placeholder="DIJUAL TANAH KAVLING"></label>
+<label>Harga<input id="harga" placeholder="Rp 150 juta"></label>
+<label>Luas<input id="luas" placeholder="150 m²"></label>
+<label>Surat<input id="surat" placeholder="SHM"></label>
+<label>No. WhatsApp<input id="wa" inputmode="tel" placeholder="08xx"></label>
+<label class="full">Koordinat dari Google Maps<input id="lok" placeholder="-6.200000, 106.816000"></label>
+<label>Template<select id="tema"><option value="0">Hijau emas</option><option value="1">Putih bersih</option><option value="2">Merah promo</option></select></label>
+<label>Ukuran teks<input type="range" id="besar" min="60" max="160" value="100"></label>
+<label>Posisi judul<input type="range" id="yj" min="0" max="100" value="0"></label>
+<label>Posisi info<input type="range" id="yi" min="0" max="100" value="100"></label>
+<label class="full">Watermark<input id="wm" value="TEGUH ENTERPRISE"></label>
+<label class="full">Nama agen<input id="agen"></label>
+<label class="full">Logo (opsional)<input type="file" id="logo" accept="image/*"></label>
+</section>
+<div class="row"><button id="simpanP">Simpan proyek</button><label class="pick" style="margin:0">Buka proyek<input type="file" id="bukaP" accept=".json"></label></div>
+<button id="save" class="gold">Simpan gambar</button>
+<div id="note"></div>
+<img id="out" alt="Hasil gambar" hidden>
+</main>
+<script>
+const $=id=>document.getElementById(id),cv=$('cv'),c=cv.getContext('2d');
+const baru=()=>({p:[],v:[],nama:'',col:'#ffe100',closed:false});
+let img=null,logo=null,K=[baru()],pins=[],a=0,tab='garis',drag=null,hist=[],dl=null,cal=[],isCal=false;
+const skala=()=>cal.length==2&&parseFloat($('meter').value.replace(',','.'))/Math.hypot(cal[1].x-cal[0].x,cal[1].y-cal[0].y);
+const TEMA=[['#e8b84a','#1d1602','#10231ce8','#e8b84a','#fff'],['#ffffff','#111111','#ffffffee','#0b6b3a','#222'],['#c4161c','#ffffff','#c4161ce8','#ffe14d','#fff']];
+window.claude?.use?.('downloads').then(x=>dl=x);
+const snap=()=>{hist.push(JSON.stringify({K,pins,a}));if(hist.length>40)hist.shift()};
+function load(src,done){const i=new Image();i.onload=()=>done(i);i.onerror=()=>$('msg').textContent='Gambar tidak bisa dibuka. Coba JPG atau PNG.';i.src=URL.createObjectURL(src)}
+function tag(t,x,y,s,bg,fg){
+ c.font=`700 ${s}px system-ui,sans-serif`;
+ const W=cv.width,w=Math.min(c.measureText(t).width+s,W*.94),h=s*1.6;
+ x=Math.max(w/2,Math.min(W-w/2,x));y=Math.max(h/2,Math.min(cv.height-h/2,y));
+ c.fillStyle=bg;c.beginPath();c.rect(x-w/2,y-h/2,w,h);c.fill();
+ c.fillStyle=fg;c.textAlign='center';c.textBaseline='middle';c.fillText(t,x,y,w-s*.5);
+}
+function draw(handles=true){
+ if(!img)return;
+ const W=cv.width,H=cv.height,u=W/1000;
+ c.drawImage(img,0,0,W,H);
+ K.forEach((k,n)=>{
+  const P=k.p;if(!P.length)return;
+  c.beginPath();P.forEach((p,i)=>i?c.lineTo(p.x,p.y):c.moveTo(p.x,p.y));
+  if(k.closed){c.closePath();c.globalAlpha=.22;c.fillStyle=k.col;c.fill();c.globalAlpha=1}
+  c.lineJoin='round';c.strokeStyle='#000a';c.lineWidth=9*u;c.stroke();const tb=+$('tebal').value,g=$('gaya').value;c.lineWidth=(tb+4)*u;if(g=='putus')c.setLineDash([22*u,14*u]);c.stroke();c.strokeStyle=k.col;c.lineWidth=tb*u;c.stroke();c.setLineDash([]);
+  if(g=='ukur')P.forEach((p,i)=>{if(!k.closed&&i==P.length-1)return;const q=P[(i+1)%P.length],t=Math.atan2(q.y-p.y,q.x-p.x);[[p,t],[q,t+Math.PI]].forEach(([e,d])=>{c.beginPath();c.moveTo(e.x,e.y);[.45,-.45].forEach(z=>c.lineTo(e.x+Math.cos(d+z)*30*u,e.y+Math.sin(d+z)*30*u));c.fillStyle=k.col;c.fill()})});
+  P.forEach((p,i)=>{const q=P[(i+1)%P.length],v=k.v[i]||(skala()?'± '+(Math.hypot(q.x-p.x,q.y-p.y)*skala()).toFixed(1):'');if(v&&(k.closed||i<P.length-1))tag(/m$/i.test(v)?v:v+' m',(p.x+q.x)/2,(p.y+q.y)/2,25*u,'#fff','#111')});
+  if(k.nama)tag(k.nama,P.reduce((s,p)=>s+p.x,0)/P.length,P.reduce((s,p)=>s+p.y,0)/P.length,28*u,k.col,'#111');
+  if(luas(k))tag('Luas '+luas(k),P.reduce((s,p)=>s+p.x,0)/P.length,P.reduce((s,p)=>s+p.y,0)/P.length+(k.nama?48*u:0),24*u,'#fff','#111');
+  if(handles&&(n==a||k.free)&&tab=='garis')P.forEach(p=>{c.beginPath();c.arc(p.x,p.y,10*u,0,7);c.fillStyle=p===sel?'#00e5ff66':'#ffffff55';c.fill();c.lineWidth=3*u;c.strokeStyle=p===sel?'#00e5ff':'#111';c.stroke()});
+ });
+ pins.forEach(p=>{tag(p.t,p.x,p.y-48*u,26*u,'#0e3b2b','#fff');c.font=`${44*u}px system-ui`;c.textAlign='center';c.fillStyle='#fff';c.fillText(p.i,p.x,p.y)});
+ const v=id=>$(id).value.trim();
+ const T=TEMA[$('tema').value],z=$('besar').value/100;
+ if(v('judul'))tag(v('judul'),W/2,$('yj').value/100*H,48*u*z,T[0],T[1]);
+ const info=[v('luas')||(K.filter(k=>k.closed).length==1?luas(K.find(k=>k.closed)):''),v('surat')].filter(Boolean).join('  |  '),kontak=[v('agen'),v('wa')&&'WA '+v('wa')].filter(Boolean).join('  •  ');
+ const rows=[[v('harga'),56,T[3]],[info,30,T[4]],[kontak,30,T[4]],[v('lok')&&'Lokasi: '+v('lok'),22,T[4]]].filter(r=>r[0]);
+ if(rows.length){
+  const h=(rows.reduce((s,r)=>s+r[1]*1.5*z,0)+30)*u,top=$('yi').value/100*(H-h);let y=top+15*u;
+  c.fillStyle=T[2];c.fillRect(0,top,W,h);c.fillStyle=T[3];c.fillRect(0,top,W,6*u);
+  rows.forEach(r=>{const f=r[1]*u*z;c.font=`700 ${f}px system-ui,sans-serif`;c.fillStyle=r[2];c.textAlign='center';c.textBaseline='middle';c.fillText(r[0],W/2,y+f*.75,W*.94);y+=f*1.5});
+ }
+ const wm=v('wm');
+ if(wm){c.save();c.translate(W/2,H/2);c.rotate(-Math.PI/6);c.globalAlpha=.28;c.font=`700 ${36*u}px system-ui,sans-serif`;c.textAlign='center';c.textBaseline='middle';c.fillStyle='#fff';c.strokeStyle='#000';c.lineWidth=2*u;
+  const sx=c.measureText(wm).width+120*u,D=Math.hypot(W,H)/2;for(let y=-D,n=0;y<=D;y+=220*u,n++)for(let x=-D-(n%2)*sx/2;x<=D+sx;x+=sx){c.strokeText(wm,x,y);c.fillText(wm,x,y)}c.restore()}
+ if(handles&&tab=='garis'&&cal.length){c.strokeStyle=c.fillStyle='#00e5ff';c.lineWidth=4*u;c.beginPath();cal.forEach(p=>c.lineTo(p.x,p.y));c.stroke();cal.forEach(p=>{c.beginPath();c.arc(p.x,p.y,8*u,0,7);c.fill()})}
+ if(logo){const s=Math.min(140*u/logo.width,100*u/logo.height);c.drawImage(logo,W-logo.width*s-15*u,90*u,logo.width*s,logo.height*s)}
+}
+function luas(k){
+ if(!k||!k.closed||k.p.length!=4)return '';
+ const n=k.p.map((p,i)=>{const q=k.p[(i+1)%4];return parseFloat(String(k.v[i]||'').replace(',','.'))||(skala()?Math.hypot(q.x-p.x,q.y-p.y)*skala():0)});
+ return n.every(x=>x>0)?'± '+((n[0]+n[2])/2*(n[1]+n[3])/2).toLocaleString('id-ID',{maximumFractionDigits:1})+' m²':'';
+}
+let sel=null,off={x:0,y:0},bebas=false;
+function lup(t){
+ const W=cv.width,R=W*.17,x=t.x<W/2?W-R-8:R+8,y=R+8,z=R/3;
+ c.save();c.beginPath();c.arc(x,y,R,0,7);c.clip();c.fillStyle='#000';c.fillRect(x-R,y-R,2*R,2*R);
+ c.drawImage(cv,t.x-z,t.y-z,2*z,2*z,x-R,y-R,2*R,2*R);
+ c.strokeStyle='#00e5ff';c.lineWidth=W/600;c.beginPath();c.moveTo(x-R,y);c.lineTo(x+R,y);c.moveTo(x,y-R);c.lineTo(x,y+R);c.stroke();c.restore();
+ c.beginPath();c.arc(x,y,R,0,7);c.strokeStyle='#fff';c.lineWidth=W/200;c.stroke();
+}
+function panel(){
+ const k=K[a];$('nama').value=k.nama;$('status').value=k.col;
+ $('sisi').innerHTML='';
+ k.p.slice(0,k.closed?k.p.length:-1).forEach((_,i)=>{
+  const l=document.createElement('label'),x=document.createElement('input');
+  l.textContent=(k.p.length==4&&k.closed?['Lebar depan','Panjang kanan','Lebar belakang','Panjang kiri'][i]:`Sisi ${i+1}`)+' (m)';x.value=k.v[i]||'';x.inputMode='decimal';
+  x.onfocus=snap;x.oninput=()=>{k.v[i]=x.value.trim();draw()};l.append(x);$('sisi').append(l);
+ });
+ if(img)$('msg').textContent=tab=='garis'?(bebas?'Seret dari ujung awal ke ujung akhir garis.':k.closed?'Geser titik untuk merapikan, lalu isi ukuran tiap sisi.':'Ketuk sudut: depan kiri, depan kanan, belakang kanan, belakang kiri. Lalu Tutup bidang.'):tab=='pin'?'Isi nama tempat, lalu ketuk foto.':'Isi data iklan. Hasil langsung terlihat.';
+ draw();
+}
+$('file').onchange=e=>e.target.files[0]&&load(e.target.files[0],i=>{
+ const r=Math.min(1,2000/Math.max(i.width,i.height));cv.width=Math.round(i.width*r);cv.height=Math.round(i.height*r);
+ img=i;cal=[];$('meter').value='';K=[baru()];pins=[];a=0;hist=[];cv.style.display='block';$('out').hidden=true;panel();
+});
+$('logo').onchange=e=>e.target.files[0]&&load(e.target.files[0],i=>{logo=i;draw()});
+function pos(e){const r=cv.getBoundingClientRect(),k=cv.width/r.width;return{x:(e.clientX-r.left)*k,y:(e.clientY-r.top)*k,k}}
+cv.onpointerdown=e=>{
+ if(tab=='iklan')return;
+ if(isCal&&tab=='garis'){const q=pos(e);cal.push({x:q.x,y:q.y});if(cal.length==2){isCal=false;$('msg').textContent='Isi jarak asli garis skala dalam meter.'}draw();return}
+ const m=pos(e),near=p=>Math.hypot(p.x-m.x,p.y-m.y)<24*m.k,k=K[a];
+ if(tab=='garis'&&bebas){
+  snap();let n=K.findIndex(q=>q.free&&q.p.some(near)),t;
+  if(n>=0){a=n;t=K[a].p.find(near)}
+  else{const g={...baru(),col:$('status').value,free:true,p:[{x:m.x,y:m.y},{x:m.x,y:m.y}]};if(K[a].p.length)a=K.push(g)-1;else K[a]=g;t=g.p[1]}
+  drag=sel=t;off={x:t.x-m.x,y:t.y-m.y};cv.setPointerCapture(e.pointerId);panel();lup(t);return;
+ }
+ if(tab=='garis'&&k.free){snap();a=K.push(baru())-1;return cv.onpointerdown(e)}
+ let t=(tab=='pin'?pins:k.p).find(near);
+ if(!t){
+  if(tab=='pin'){const n=$('tempat').value.trim();if(!n){$('msg').textContent='Isi nama tempat dulu.';return}snap();t={x:m.x,y:m.y,t:n,i:$('ikon').value};pins.push(t);$('tempat').value=''}
+  else{if(k.closed)return;snap();t={x:m.x,y:m.y};k.p.push(t)}
+ }else snap();
+ drag=sel=t;off={x:t.x-m.x,y:t.y-m.y};cv.setPointerCapture(e.pointerId);panel();if(tab=='garis')lup(t);
+};
+cv.onpointermove=e=>{if(!drag)return;const m=pos(e);let x=m.x+off.x,y=m.y+off.y;
+ if(tab=='garis')K[a].p.forEach(q=>{if(q===drag)return;if(Math.abs(q.x-x)<6*m.k)x=q.x;if(Math.abs(q.y-y)<6*m.k)y=q.y});
+ drag.x=x;drag.y=y;draw();if(tab=='garis')lup(drag)};
+cv.onpointerup=cv.onpointercancel=()=>{drag=null;const k=K[a];
+ if(k.free&&Math.hypot(k.p[1].x-k.p[0].x,k.p[1].y-k.p[0].y)<cv.width/100){k.p=[];k.free=false;sel=null}panel()};
+$('bebas').onclick=()=>{bebas=!bebas;$('bebas').textContent='Mode garis lurus bebas: '+(bebas?'NYALA':'mati');$('bebas').classList.toggle('on',bebas);if(img)$('msg').textContent=bebas?'Tekan di ujung awal, seret ke ujung akhir. Ulangi di sisi lain.':'Ketuk tiap sudut tanah, lalu tekan Tutup bidang.'};
+$('hapus').onclick=()=>{if(!img)return;snap();K.splice(a,1);if(!K.length)K=[baru()];a=K.length-1;sel=null;panel()};
+document.querySelectorAll('[data-g]').forEach(b=>b.onclick=()=>{
+ if(!sel){$('msg').textContent='Sentuh dulu satu titik.';return}
+ snap();const [x,y]=b.dataset.g.split(',').map(Number),d=cv.width/1000*1.5;sel.x+=x*d;sel.y+=y*d;draw();lup(sel);
+});
+$('simetri').onclick=()=>{
+ const P=K[a].p;if(P.length!=4){$('msg').textContent='Perlu tepat 4 titik.';return}
+ snap();const mid=(P[0].x+P[1].x+P[2].x+P[3].x)/4;
+ [[0,1],[3,2]].forEach(([l,r])=>{const y=(P[l].y+P[r].y)/2,h=(P[r].x-P[l].x)/2;P[l].x=mid-h;P[r].x=mid+h;P[l].y=P[r].y=y});draw();
+};
+document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{
+ tab=b.dataset.tab;document.querySelectorAll('[data-tab]').forEach(x=>x.classList.toggle('on',x==b));
+ ['garis','pin','iklan'].forEach(id=>$(id).hidden=id!=tab);panel();
+});
+$('tutup').onclick=()=>{if(K[a].p.length>2){snap();K[a].closed=true;panel()}else $('msg').textContent='Minimal 3 titik.'};
+$('baru').onclick=()=>{if(!K[a].closed&&!K[a].free){$('msg').textContent='Tutup bidang ini dulu.';return}snap();K.push(baru());a=K.length-1;panel()};
+$('undo').onclick=()=>{if(hist.length){({K,pins,a}=JSON.parse(hist.pop()));sel=null;panel()}};
+$('nama').oninput=e=>{K[a].nama=e.target.value;draw()};
+$('status').onchange=e=>{snap();K[a].col=e.target.value;draw()};
+$('iklan').oninput=()=>draw();
+$('skala').onclick=()=>{if(!img)return;cal=[];isCal=true;draw();$('msg').textContent='Ketuk dua titik yang jaraknya sudah Anda ukur di Google Maps.'};
+$('meter').oninput=$('gaya').onchange=$('tebal').oninput=()=>draw();
+const F=['judul','harga','luas','surat','wa','agen','lok','tema','besar','yj','yi','gaya','tebal','meter','wm'];
+const png=i=>{const t=document.createElement('canvas');t.width=i.width;t.height=i.height;t.getContext('2d').drawImage(i,0,0);return t.toDataURL('image/png')};
+$('simpanP').onclick=async()=>{
+ if(!img)return;
+ const data=new Blob([JSON.stringify({img:(()=>{const t=document.createElement('canvas');t.width=cv.width;t.height=cv.height;t.getContext('2d').drawImage(img,0,0,t.width,t.height);return t.toDataURL('image/jpeg',.92)})(),logo:logo&&png(logo),w:cv.width,h:cv.height,K,pins,cal,f:F.map(id=>$(id).value)})],{type:'application/json'});
+ if(dl)return dl.save({filename:'proyek-tanah.json',data}).catch(()=>{});
+ const l=document.createElement('a');l.href=URL.createObjectURL(data);l.download='proyek-tanah.json';l.click();
+};
+$('bukaP').onchange=async e=>{
+ try{
+  const d=JSON.parse(await e.target.files[0].text()),open=src=>new Promise((ok,no)=>{const i=new Image();i.onload=()=>ok(i);i.onerror=no;i.src=src});
+  img=await open(d.img);logo=d.logo?await open(d.logo):null;cv.width=d.w;cv.height=d.h;({K,pins,cal}=d);a=K.length-1;hist=[];
+  F.forEach((id,n)=>$(id).value=d.f[n]??$(id).value);cv.style.display='block';panel();
+ }catch(x){$('msg').textContent='File proyek tidak bisa dibuka.'}
+};
+$('save').onclick=()=>{
+ if(!img){$('note').textContent='Pilih foto dulu.';return}
+ draw(false);const url=cv.toDataURL('image/jpeg',.92);
+ cv.toBlob(async blob=>{
+  draw();$('out').src=url;$('out').hidden=false;
+  $('note').textContent='Jika unduhan tidak muncul, tekan lama gambar di bawah lalu simpan.';
+  try{if(dl)await dl.save({filename:'iklan-tanah.jpg',data:blob});else{const l=document.createElement('a');l.href=url;l.download='iklan-tanah.jpg';l.click()}}catch(e){}
+ },'image/jpeg',.92);
+};
+</script>
+</body>
+</html>
